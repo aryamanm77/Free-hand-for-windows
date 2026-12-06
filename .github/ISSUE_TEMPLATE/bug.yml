@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in Freehand does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems are not reported here. See SECURITY.md.
+        Remove API keys, tokens and private file contents from anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. freehand --provider anthropic
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Freehand version
+      description: Output of `freehand --version`
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and terminal
+      placeholder: macOS 15.6, iTerm2 3.5
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Provider and model
+      placeholder: openai-responses (ChatGPT sign-in), gpt-6-astra
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or logs
+      render: text

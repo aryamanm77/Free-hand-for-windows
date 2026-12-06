@@ -1,0 +1,12 @@
+# Model-facing and benchmark-sensitive runtime core
+/src/freehand/prompt.md @ClarenceStark
+/src/freehand/runtime/ @ClarenceStark
+/src/freehand/integrations/harbor.py @ClarenceStark
+
+# CI, release pipelines, installers, and packaging supply chain
+/.github/ @ClarenceStark
+/install.sh @ClarenceStark
+/pyproject.toml @ClarenceStark
+/uv.lock @ClarenceStark
+/desktop/package.json @ClarenceStark
+/desktop/package-lock.json @ClarenceStark

@@ -1,0 +1,47 @@
+name: Nightly Live Provider Smoke
+
+# Runs tiny `freehand check` requests against real provider APIs only for keys configured as repository secrets.
+# Never blocks PR CI; catches upstream SSE/protocol drift within 24 hours.
+on:
+  schedule:
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: openai
+            env: OPENAI_API_KEY
+          - service: anthropic
+            env: ANTHROPIC_API_KEY
+          - service: openrouter
+            env: OPENROUTER_API_KEY
+          - service: gemini
+            env: GEMINI_API_KEY
+          - service: deepseek
+            env: DEEPSEEK_API_KEY
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv sync --locked --extra dev --python 3.12
+      - name: Run live check if secret is configured
+        env:
+          TARGET_ENV: ${{ matrix.env }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          if [ -z "${!TARGET_ENV:-}" ]; then
+            echo "Skipping ${{ matrix.service }}: secret $TARGET_ENV not configured."
+            exit 0
+          fi
+          uv run --no-sync freehand check ${{ matrix.service }} --effort low

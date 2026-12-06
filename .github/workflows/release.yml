@@ -1,0 +1,33 @@
+name: Release
+
+# Push a tag vX.Y.Z matching freehand.__version__ to publish freehand-ai to PyPI through trusted publishing
+# (PyPI publisher: this repository, workflow release.yml, environment pypi).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  pypi:
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: Tag matches the package version
+        run: |
+          version=$(uv run --locked --no-dev python -c "from freehand import __version__; print(__version__)")
+          test "v$version" = "$GITHUB_REF_NAME" || {
+            echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1;
+          }
+      - run: uv build
+      - run: uv publish

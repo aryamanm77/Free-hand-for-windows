@@ -1,0 +1,163 @@
+name: Desktop release (explicit)
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish installers to a draft GitHub release
+        type: boolean
+        default: false
+      channel:
+        description: Update audience (preview includes GitHub prereleases)
+        type: choice
+        options: [preview, stable]
+        default: preview
+      allow_unsigned:
+        description: Build ad-hoc signed macOS preview installers without Apple signing/notarization
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    needs: checks
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    env:
+      CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      RELEASE_CHANNEL: ${{ inputs.channel }}
+      MAC_SIGNED: ${{ !inputs.allow_unsigned }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm xz-utils
+      - run: uv sync --locked
+      - run: npm ci
+        working-directory: desktop
+      - run: python3 ../.github/scripts/npm_audit.py
+        working-directory: desktop
+      - run: npm run test:build-deps
+        working-directory: desktop
+      - run: npm run test:updates
+        working-directory: desktop
+      - name: Validate release channel
+        working-directory: desktop
+        run: |
+          node -e 'require("./scripts/release-updates").settings(require("./package.json").version,
+            process.env.RELEASE_CHANNEL, process.env.MAC_SIGNED === "true")'
+      - name: Require matching release versions
+        run: |
+          uv run python -c "import json; from freehand import __version__; \
+          assert __version__ == json.load(open('desktop/package.json'))['version'], \
+          'Set matching CLI and desktop release versions before publishing'"
+      - name: Require macOS signing credentials
+        if: runner.os == 'macOS' && !inputs.allow_unsigned
+        run: |
+          test -n "$CSC_LINK" && test -n "$CSC_KEY_PASSWORD" || { echo 'Missing signing certificate'; exit 1; }
+          test -n "$APPLE_API_KEY_ID" && test -n "$APPLE_API_ISSUER" || {
+            echo 'Missing notarization credentials'; exit 1;
+          }
+      - name: Install notarization key
+        if: runner.os == 'macOS' && !inputs.allow_unsigned
+        env:
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+        run: |
+          test -n "$APPLE_API_KEY_CONTENT" || exit 1
+          key="$RUNNER_TEMP/notarize.p8"
+          (umask 077; printf '%s' "$APPLE_API_KEY_CONTENT" > "$key")
+          echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
+      - name: Build self-contained CLI and installers
+        working-directory: desktop
+        run: |
+          npm run bundle:cli
+          extra=""
+          if [ '${{ inputs.allow_unsigned }}' = 'true' ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_ID APPLE_API_ISSUER
+            if [ '${{ runner.os }}' = 'macOS' ]; then
+              extra="--config.mac.identity=- --config.mac.notarize=false --config.mac.hardenedRuntime=false"
+            fi
+          fi
+          if [ '${{ runner.os }}' = 'macOS' ] && [ "$MAC_SIGNED" = 'true' ]; then
+            extra="--config.forceCodeSigning=true"
+          fi
+          npx electron-builder --publish never $extra \
+            --config.extraMetadata.freehandUpdateChannel="$RELEASE_CHANNEL" \
+            --config.extraMetadata.freehandMacSigned="$MAC_SIGNED"
+      - name: Verify signed macOS application
+        if: runner.os == 'macOS' && !inputs.allow_unsigned
+        working-directory: desktop
+        run: |
+          for app in dist/mac*/Freehand.app; do
+            codesign --verify --deep --strict "$app"
+            spctl --assess --type execute "$app"
+            xcrun stapler validate "$app"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Freehand-${{ matrix.os }}
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.rpm
+            desktop/dist/*.yml
+            desktop/dist/*.blockmap
+
+  publish:
+    needs: [checks, package]
+    if: inputs.publish
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      RELEASE_CHANNEL: ${{ inputs.channel }}
+      MAC_SIGNED: ${{ !inputs.allow_unsigned }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+        working-directory: desktop
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: Freehand-*
+          path: ${{ runner.temp }}/desktop-artifacts
+      - name: Merge and verify all update assets
+        working-directory: desktop
+        run: |
+          node scripts/release-updates.js merge "$RUNNER_TEMP/desktop-artifacts" "$RUNNER_TEMP/desktop-release" \
+            "$RELEASE_CHANNEL" "$MAC_SIGNED"
+      - name: Create one release draft without overwriting existing releases
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          node scripts/release-updates.js publish - "$RUNNER_TEMP/desktop-release" \
+            "$RELEASE_CHANNEL" "$MAC_SIGNED" "$RELEASE_COMMIT"
