@@ -79,7 +79,7 @@ jobs:
           uv run --no-sync python .github/scripts/ci.py parallel --shards 3 --
           uv run --no-sync pytest -q --suite=core
           --durations=20 --junitxml=test-results/core-shard-{shard}.xml -o faulthandler_timeout=120
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: core-${{ matrix.os }}-${{ matrix.python }}
@@ -126,7 +126,7 @@ jobs:
         run: >-
           uv run --no-sync pytest -q --suite=browser --require-browser --shard=${{ matrix.shard }}/3
           --durations=20 --junitxml=test-results/browser.xml -o faulthandler_timeout=120
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: browser-${{ matrix.os }}-${{ matrix.shard }}
