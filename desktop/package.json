@@ -17,7 +17,7 @@
     "test:updates": "node ../tests/desktop_updates.js && node ../tests/desktop_release_updates.js"
   },
   "devDependencies": {
-    "electron": "^45.0.0",
+    "electron": "^45.6.1",
     "electron-builder": "^26.0.0",
     "js-yaml": "^4.3.2"
   },
